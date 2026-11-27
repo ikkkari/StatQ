@@ -17,13 +17,6 @@ from backend.app.core.config import settings
 from backend.tests.conftest import get_auth_tokens
 
 
-@pytest.fixture(scope="session", autouse=True)
-def init_db():
-    Base.metadata.create_all(bind=engine)
-    seed_initial_data()
-    yield
-
-
 def test_concurrent_patient_registration(admin_user):
     """
     Test 1: Concurrent patient registration.

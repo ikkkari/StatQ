@@ -144,6 +144,7 @@ def reset_simulation_data(db: Session, only_simulated: bool = True) -> Dict[str,
             log = ActivityLog(
                 timestamp=datetime.datetime.now(),
                 event_type="SIMULATION_RESET",
+                category="SIMULATION",
                 description="Simulation data successfully reset. Queue and room allocations refreshed.",
                 patient_id=None,
                 details="DSA heap and hash map reinitialized from clean state."

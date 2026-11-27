@@ -85,6 +85,7 @@ class ActivityLogResponse(BaseModel):
     id: int
     timestamp: datetime.datetime
     event_type: str
+    category: Optional[str] = "OTHER"
     description: str
     patient_id: Optional[str] = None
     details: Optional[str] = None

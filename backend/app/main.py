@@ -17,7 +17,7 @@ from backend.app.models.models import Patient, User
 from backend.app.core.config import settings as app_settings
 
 # Routers
-from backend.app.routers import patients, queue, rooms, simulation, analytics, dsa, settings, auth
+from backend.app.routers import patients, queue, rooms, simulation, analytics, dsa, settings, auth, notifications, audit
 
 # Background task for auto simulation
 async def simulation_background_loop():
@@ -157,6 +157,8 @@ app.include_router(simulation.router)
 app.include_router(analytics.router)
 app.include_router(dsa.router)
 app.include_router(settings.router)
+app.include_router(notifications.router)
+app.include_router(audit.router)
 
 # Authenticated WebSocket Endpoint
 @app.websocket("/ws")
@@ -181,7 +183,7 @@ async def websocket_endpoint(websocket: WebSocket):
     finally:
         db.close()
 
-    await manager.connect(websocket)
+    await manager.connect(websocket, user_id=user.id, role=user.role, session_id=session.id)
     try:
         while True:
             # Keep connection alive; clients may send ping or commands

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { AppProvider, useApp } from './context/AppContext';
 import { Sidebar } from './components/Sidebar';
@@ -131,6 +131,13 @@ function AuthGate() {
   const { user, isAuthenticated, isPending, isLoading } = useAuth();
   const [authView, setAuthView] = useState('login'); // 'login' | 'register'
 
+  // Reset authView to 'login' whenever a session is active so that logout returns to Sign In
+  useEffect(() => {
+    if (isAuthenticated || isPending) {
+      setAuthView('login');
+    }
+  }, [isAuthenticated, isPending]);
+
   // Loading splash
   if (isLoading) {
     return (
@@ -153,9 +160,21 @@ function AuthGate() {
   // Not authenticated: Login or Register
   if (!isAuthenticated) {
     if (authView === 'register') {
-      return <RegisterPage onSwitchToLogin={() => setAuthView('login')} />;
+      return (
+        <RegisterPage
+          authView={authView}
+          onSwitchView={setAuthView}
+          onSwitchToLogin={() => setAuthView('login')}
+        />
+      );
     }
-    return <LoginPage onSwitchToRegister={() => setAuthView('register')} />;
+    return (
+      <LoginPage
+        authView={authView}
+        onSwitchView={setAuthView}
+        onSwitchToRegister={() => setAuthView('register')}
+      />
+    );
   }
 
   // Authenticated and approved: full clinical application

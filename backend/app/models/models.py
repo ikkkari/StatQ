@@ -60,8 +60,9 @@ class ActivityLog(Base):
     __tablename__ = "activity_logs"
 
     id = Column(Integer, primary_key=True, autoincrement=True)
-    timestamp = Column(DateTime, default=datetime.datetime.now, nullable=False)
+    timestamp = Column(DateTime, default=datetime.datetime.now, nullable=False, index=True)
     event_type = Column(String(64), nullable=False, index=True)
+    category = Column(String(32), default="OTHER", nullable=False, index=True)
     # e.g., "QUEUE_PUSH", "QUEUE_POP", "PRIORITY_AGED", "ROOM_ASSIGNED", "TREATMENT_COMPLETE", "HASH_LOOKUP"
     description = Column(String(255), nullable=False)
     patient_id = Column(String(32), nullable=True, index=True)
@@ -95,6 +96,7 @@ class User(Base):
 
     # Relationships
     sessions = relationship("UserSession", back_populates="user", cascade="all, delete-orphan")
+    notifications = relationship("Notification", back_populates="user", cascade="all, delete-orphan")
 
     @property
     def is_approved(self) -> bool:
@@ -117,3 +119,24 @@ class UserSession(Base):
 
     # Relationships
     user = relationship("User", back_populates="sessions")
+
+
+class Notification(Base):
+    __tablename__ = "notifications"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    user_id = Column(String(32), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    title = Column(String(128), nullable=False)
+    message = Column(String(512), nullable=False)
+    notification_type = Column(String(32), default="INFO", nullable=False) # INFO, SUCCESS, WARNING, CRITICAL
+    category = Column(String(32), default="CLINICAL", nullable=False, index=True) # CLINICAL, QUEUE, ROOMS, SIMULATION, SECURITY, ADMIN, OTHER
+    patient_id = Column(String(32), nullable=True, index=True)
+    room_id = Column(String(32), nullable=True)
+    link = Column(String(128), nullable=True)
+    is_read = Column(Boolean, default=False, nullable=False, index=True)
+    is_simulated = Column(Boolean, default=False, nullable=False, index=True)
+    created_at = Column(DateTime, default=datetime.datetime.now, nullable=False, index=True)
+    read_at = Column(DateTime, nullable=True)
+
+    # Relationships
+    user = relationship("User", back_populates="notifications")

@@ -1,13 +1,21 @@
 import React, { useState } from 'react';
 import { useAuth } from '../context/AuthContext';
-import { Activity, Shield, Lock, User, AlertCircle, ArrowRight, CheckCircle2 } from 'lucide-react';
+import { Activity, Shield, Lock, User, AlertCircle, ArrowRight, CheckCircle2, LogIn, UserPlus } from 'lucide-react';
 
-export const LoginPage = ({ onSwitchToRegister }) => {
+export const LoginPage = ({ onSwitchToRegister, authView = 'login', onSwitchView }) => {
   const { login, authError, setAuthError } = useAuth();
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [localError, setLocalError] = useState(null);
+
+  const handleSwitch = (view) => {
+    if (onSwitchView) {
+      onSwitchView(view);
+    } else if (view === 'register' && onSwitchToRegister) {
+      onSwitchToRegister();
+    }
+  };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -38,7 +46,7 @@ export const LoginPage = ({ onSwitchToRegister }) => {
       {/* Main Login Card */}
       <div className="w-full max-w-md bg-slate-800/90 backdrop-blur-md border border-slate-700/80 rounded-2xl shadow-2xl p-8 relative z-10">
         {/* Brand Header */}
-        <div className="flex flex-col items-center mb-8">
+        <div className="flex flex-col items-center mb-6">
           <div className="h-14 w-14 rounded-2xl bg-gradient-to-tr from-teal-500 to-blue-600 flex items-center justify-center shadow-lg shadow-teal-500/20 mb-3 border border-teal-400/30">
             <Activity className="h-7 w-7 text-white animate-pulse" />
           </div>
@@ -48,6 +56,34 @@ export const LoginPage = ({ onSwitchToRegister }) => {
           <p className="text-xs text-slate-400 mt-1 font-medium tracking-wide uppercase">
             Emergency Department Triage & Care
           </p>
+        </div>
+
+        {/* Prominent Two-Option Switcher */}
+        <div className="flex p-1 bg-slate-900/90 border border-slate-700/80 rounded-xl mb-6 shadow-inner">
+          <button
+            type="button"
+            onClick={() => handleSwitch('login')}
+            className={`flex-1 py-2 px-3 text-xs font-semibold rounded-lg transition-all duration-150 flex items-center justify-center gap-2 cursor-pointer ${
+              authView === 'login'
+                ? 'bg-gradient-to-r from-teal-500 to-teal-600 text-white shadow-md shadow-teal-950/40'
+                : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800/50'
+            }`}
+          >
+            <LogIn className="h-3.5 w-3.5" />
+            <span>Sign In</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => handleSwitch('register')}
+            className={`flex-1 py-2 px-3 text-xs font-semibold rounded-lg transition-all duration-150 flex items-center justify-center gap-2 cursor-pointer ${
+              authView === 'register'
+                ? 'bg-gradient-to-r from-teal-500 to-teal-600 text-white shadow-md shadow-teal-950/40'
+                : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800/50'
+            }`}
+          >
+            <UserPlus className="h-3.5 w-3.5" />
+            <span>Register Staff Account</span>
+          </button>
         </div>
 
         {/* Error Alert */}
@@ -126,7 +162,7 @@ export const LoginPage = ({ onSwitchToRegister }) => {
           </p>
           <button
             type="button"
-            onClick={onSwitchToRegister}
+            onClick={() => handleSwitch('register')}
             className="text-xs font-semibold text-teal-400 hover:text-teal-300 transition-colors cursor-pointer flex items-center gap-1.5"
           >
             <Shield className="h-3.5 w-3.5" />

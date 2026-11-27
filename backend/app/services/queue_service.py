@@ -1,10 +1,11 @@
 import datetime
 from typing import List, Optional, Dict, Any, Tuple
 from sqlalchemy.orm import Session
-from backend.app.models.models import Patient, TreatmentRoom, ActivityLog, User
+from backend.app.models.models import Patient, TreatmentRoom, ActivityLog, User, Notification
 from backend.app.algorithms.priority_queue import QueueItem
 from backend.app.services.state import system_state
 from backend.app.services.room_service import find_available_room, assign_patient_to_room
+from backend.app.services.notification_service import create_role_notifications, dispatch_notifications
 
 def get_live_queue_data() -> Dict[str, Any]:
     """
@@ -52,6 +53,7 @@ def call_next_patient(db: Session, user: Optional[User] = None) -> Tuple[bool, s
             log = ActivityLog(
                 timestamp=now,
                 event_type="QUEUE_POP",
+                category="QUEUE",
                 description=f"Highest-priority patient {patient.full_name} ({patient.id}) called from Min-Heap. Severity: {patient.effective_severity}.",
                 patient_id=patient.id,
                 details="heapq.heappop() [O(log N)]",
@@ -117,6 +119,8 @@ def advance_simulated_time(db: Session, minutes: float = 5.0) -> Dict[str, Any]:
             escalated_count = 0
             updated_items = []
 
+            pending_notifications: List[Notification] = []
+
             for p in waiting_patients:
                 p.waiting_minutes += minutes
                 new_eff, improved, _ = system_state.aging_system.calculate_effective_severity(
@@ -131,11 +135,28 @@ def advance_simulated_time(db: Session, minutes: float = 5.0) -> Dict[str, Any]:
                     log = ActivityLog(
                         timestamp=datetime.datetime.now(),
                         event_type="PRIORITY_AGED",
+                        category="QUEUE",
                         description=f"Patient {p.full_name} ({p.id}) priority aged: Severity {old_eff} -> {new_eff} after {round(p.waiting_minutes, 1)} min wait.",
                         patient_id=p.id,
                         details=f"Aging Rule: {system_state.aging_system.interval_minutes}m interval"
                     )
                     db.add(log)
+
+                    # High-priority clinical escalation alert if patient reaches Emergent (2) or Critical (1)
+                    if new_eff <= 2:
+                        notifs = create_role_notifications(
+                            db=db,
+                            roles=["ADMIN", "NURSE"],
+                            title="Priority Aging Escalation",
+                            message=f"Patient {p.id} escalated to Severity {new_eff} after {round(p.waiting_minutes, 1)}m wait.",
+                            notification_type="CRITICAL" if new_eff == 1 else "WARNING",
+                            category="QUEUE",
+                            patient_id=p.id,
+                            link="/queue",
+                            is_simulated=True,
+                            commit=False
+                        )
+                        pending_notifications.extend(notifs)
 
                 # Update in-memory hash map
                 cached = system_state.patient_hash_map.get(p.id)
@@ -155,7 +176,11 @@ def advance_simulated_time(db: Session, minutes: float = 5.0) -> Dict[str, Any]:
                     chief_complaint=p.chief_complaint
                 ))
 
+            # Single atomic commit for patient priorities, aging activity logs, and notifications
             db.commit()
+
+            # Broadcast WebSocket notifications after successful commit
+            dispatch_notifications(pending_notifications)
 
             # Rebuild the min-heap with updated priorities (O(N) heapify)
             system_state.priority_queue.rebuild(updated_items)

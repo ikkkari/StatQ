@@ -1,9 +1,16 @@
 from typing import List, Optional, Tuple
+import datetime
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status, Query
 from sqlalchemy.orm import Session
 
 from backend.app.database import get_db
-from backend.app.models.models import User, UserSession
+from backend.app.models.models import User, UserSession, ActivityLog, Notification
+from backend.app.services.notification_service import (
+    create_notification,
+    create_role_notifications,
+    dispatch_notifications
+)
+from backend.app.websocket.manager import manager
 from backend.app.schemas.auth import (
     UserRegisterRequest,
     UserLoginRequest,
@@ -91,6 +98,35 @@ def register(
         role="UNASSIGNED",
         status="PENDING"
     )
+
+    # 1. Audit log for staff registration
+    log = ActivityLog(
+        timestamp=datetime.datetime.now(),
+        event_type="USER_REGISTERED",
+        category="SECURITY",
+        description=f"New staff user '{user.username}' ({user.id}) registered with status PENDING.",
+        user_id=user.id,
+        user_name=user.full_name
+    )
+    db.add(log)
+
+    # 2. High-priority alert to administrators of pending approval
+    notifs = create_role_notifications(
+        db=db,
+        roles=["ADMIN"],
+        title="Staff Registration Pending",
+        message=f"New staff user '{user.username}' ({user.full_name}) registered and awaiting administrator approval.",
+        notification_type="WARNING",
+        category="SECURITY",
+        link="/admin/users",
+        is_simulated=False,
+        commit=False
+    )
+    db.commit()
+
+    # 3. Dispatch WebSocket notification after successful commit
+    dispatch_notifications(notifs)
+
     return user
 
 
@@ -250,7 +286,7 @@ def list_users(
 
 @router.post("/admin/users/{user_id}/approve", response_model=UserResponse)
 @router.put("/admin/users/{user_id}/approve", response_model=UserResponse)
-def approve_user_endpoint(
+async def approve_user_endpoint(
     user_id: str,
     payload: UserApprovalRequest,
     admin: User = Depends(require_role(["ADMIN"])),
@@ -266,12 +302,41 @@ def approve_user_endpoint(
     )
     if not updated:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"User {user_id} not found.")
+
+    # 1. Audit log
+    log = ActivityLog(
+        timestamp=datetime.datetime.now(),
+        event_type="USER_APPROVED",
+        category="ADMIN",
+        description=f"Staff account '{updated.username}' ({updated.id}) approved with role {payload.role}.",
+        user_id=admin.id,
+        user_name=admin.full_name or admin.username
+    )
+    db.add(log)
+
+    # 2. Targeted notification delivered directly to the approved user
+    notif = create_notification(
+        db=db,
+        user_id=updated.id,
+        title="Account Approved",
+        message=f"Your StatQ staff account has been approved with role {payload.role}.",
+        notification_type="SUCCESS",
+        category="ADMIN",
+        link="/queue",
+        is_simulated=False,
+        commit=False
+    )
+    db.commit()
+
+    # 3. Dispatch WebSocket notification
+    dispatch_notifications([notif])
+
     return updated
 
 
 @router.post("/admin/users/{user_id}/reject", response_model=UserResponse)
 @router.put("/admin/users/{user_id}/reject", response_model=UserResponse)
-def reject_user_endpoint(
+async def reject_user_endpoint(
     user_id: str,
     admin: User = Depends(require_role(["ADMIN"])),
     db: Session = Depends(get_db),
@@ -280,18 +345,67 @@ def reject_user_endpoint(
     updated = reject_user(db=db, user_id=user_id, admin_user_id=admin.id)
     if not updated:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"User {user_id} not found.")
+
+    # 1. Audit log
+    log = ActivityLog(
+        timestamp=datetime.datetime.now(),
+        event_type="USER_REJECTED",
+        category="ADMIN",
+        description=f"Staff applicant '{updated.username}' ({updated.id}) rejected.",
+        user_id=admin.id,
+        user_name=admin.full_name or admin.username
+    )
+    db.add(log)
+    db.commit()
+
+    # 2. Immediately close and disconnect any active WebSockets
+    await manager.disconnect_user(user_id)
+
     return updated
 
 
 @router.post("/admin/users/{user_id}/suspend", response_model=UserResponse)
 @router.put("/admin/users/{user_id}/suspend", response_model=UserResponse)
-def suspend_user_endpoint(
+async def suspend_user_endpoint(
     user_id: str,
     admin: User = Depends(require_role(["ADMIN"])),
     db: Session = Depends(get_db),
     _: None = Depends(verify_csrf_token)
 ):
     updated = suspend_user(db=db, user_id=user_id, admin_user_id=admin.id)
+    if not updated:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"User {user_id} not found.")
+
+    # 1. Audit log
+    log = ActivityLog(
+        timestamp=datetime.datetime.now(),
+        event_type="USER_SUSPENDED",
+        category="ADMIN",
+        description=f"Staff account '{updated.username}' ({updated.id}) suspended.",
+        user_id=admin.id,
+        user_name=admin.full_name or admin.username
+    )
+    db.add(log)
+
+    # 2. Notify other administrators of suspension
+    notifs = create_role_notifications(
+        db=db,
+        roles=["ADMIN"],
+        title="Staff Account Suspended",
+        message=f"Staff account '{updated.username}' ({updated.id}) was suspended by {admin.full_name or admin.username}.",
+        notification_type="WARNING",
+        category="SECURITY",
+        link="/admin/users",
+        is_simulated=False,
+        commit=False
+    )
+    db.commit()
+
+    # 3. Dispatch WebSocket notification and terminate active connections immediately
+    dispatch_notifications(notifs)
+    await manager.disconnect_user(user_id)
+
+    return updated
     if not updated:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"User {user_id} not found.")
     return updated

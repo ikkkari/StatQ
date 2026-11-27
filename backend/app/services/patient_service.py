@@ -1,10 +1,11 @@
 import datetime
 from typing import List, Optional, Dict, Any, Tuple
 from sqlalchemy.orm import Session
-from backend.app.models.models import Patient, ActivityLog, TreatmentRoom, User
+from backend.app.models.models import Patient, ActivityLog, TreatmentRoom, User, Notification
 from backend.app.schemas.schemas import PatientCreate, PatientUpdate
 from backend.app.algorithms.priority_queue import QueueItem
 from backend.app.services.state import system_state
+from backend.app.services.notification_service import create_role_notifications, dispatch_notifications
 
 def init_system_from_db(db: Session):
     """
@@ -107,10 +108,45 @@ def register_patient(
             )
 
             db.add(db_patient)
+            db.flush()
+
+            # 1. Log activity atomically with patient creation
+            log = ActivityLog(
+                timestamp=datetime.datetime.now(),
+                event_type="QUEUE_PUSH",
+                category="QUEUE",
+                description=f"Patient {db_patient.full_name} ({db_patient.id}) registered with Severity {db_patient.original_severity}. Added to Min-Heap.",
+                patient_id=db_patient.id,
+                details="heapq.heappush() [O(log N)]",
+                user_id=user.id if user else None,
+                user_name=user.full_name or user.username if user else None
+            )
+            db.add(log)
+
+            # 2. High-acuity clinical notification for Severity 1 and 2
+            pending_notifications: List[Notification] = []
+            if db_patient.original_severity <= 2:
+                title = "Critical Acuity Intake" if db_patient.original_severity == 1 else "High Acuity Intake"
+                notif_type = "CRITICAL" if db_patient.original_severity == 1 else "WARNING"
+                notifs = create_role_notifications(
+                    db=db,
+                    roles=["ADMIN", "NURSE"],
+                    title=title,
+                    message=f"Patient {db_patient.id} registered with Severity {db_patient.original_severity}. Immediate clinical assessment required.",
+                    notification_type=notif_type,
+                    category="CLINICAL",
+                    patient_id=db_patient.id,
+                    link="/queue",
+                    is_simulated=is_simulated,
+                    commit=False
+                )
+                pending_notifications.extend(notifs)
+
+            # Single atomic commit for patient, activity log, and notifications
             db.commit()
             db.refresh(db_patient)
 
-            # 1. Update in-memory Hash Map (O(1))
+            # 3. Update in-memory Hash Map (O(1))
             record_dict = {
                 "id": db_patient.id,
                 "full_name": db_patient.full_name,
@@ -132,7 +168,7 @@ def register_patient(
             }
             system_state.patient_hash_map.set(db_patient.id, record_dict)
 
-            # 2. Insert into Binary Min-Heap Priority Queue (O(log N))
+            # 4. Insert into Binary Min-Heap Priority Queue (O(log N))
             queue_item = QueueItem(
                 effective_severity=db_patient.effective_severity,
                 arrival_order=db_patient.arrival_order,
@@ -145,18 +181,8 @@ def register_patient(
             )
             system_state.priority_queue.push(queue_item)
 
-            # 3. Log activity
-            log = ActivityLog(
-                timestamp=datetime.datetime.now(),
-                event_type="QUEUE_PUSH",
-                description=f"Patient {db_patient.full_name} ({db_patient.id}) registered with Severity {db_patient.original_severity}. Added to Min-Heap.",
-                patient_id=db_patient.id,
-                details="heapq.heappush() [O(log N)]",
-                user_id=user.id if user else None,
-                user_name=user.full_name or user.username if user else None
-            )
-            db.add(log)
-            db.commit()
+            # 5. Broadcast WebSocket notifications after successful commit
+            dispatch_notifications(pending_notifications)
 
             return db_patient
         except Exception:
@@ -243,6 +269,7 @@ def update_patient_info(
             log = ActivityLog(
                 timestamp=datetime.datetime.now(),
                 event_type="PATIENT_UPDATED",
+                category="CLINICAL",
                 description=f"Patient {p.full_name} ({p.id}) updated. Status: {p.status}, Severity: {p.effective_severity}.",
                 patient_id=p.id,
                 details=f"Assigned Nurse: {p.assigned_nurse}",

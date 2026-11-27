@@ -13,6 +13,16 @@ from backend.app.schemas.schemas import (
     GeneratePatientsRequest,
     SettingsUpdate,
 )
+from backend.app.schemas.notification import (
+    NotificationResponse,
+    NotificationListResponse,
+    UnreadCountResponse,
+    BulkReadResponse,
+)
+from backend.app.schemas.audit import (
+    AuditLogResponse,
+    AuditHistoryResponse,
+)
 
 __all__ = [
     "PatientCreate",
@@ -28,4 +38,10 @@ __all__ = [
     "AdvanceTimeRequest",
     "GeneratePatientsRequest",
     "SettingsUpdate",
+    "NotificationResponse",
+    "NotificationListResponse",
+    "UnreadCountResponse",
+    "BulkReadResponse",
+    "AuditLogResponse",
+    "AuditHistoryResponse",
 ]

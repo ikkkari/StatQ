@@ -1,8 +1,9 @@
 import datetime
-from typing import List, Optional, Dict, Any
+from typing import List, Optional, Dict, Any, Tuple
 from sqlalchemy.orm import Session
-from backend.app.models.models import TreatmentRoom, Patient, TreatmentRecord, ActivityLog, User
+from backend.app.models.models import TreatmentRoom, Patient, TreatmentRecord, ActivityLog, User, Notification
 from backend.app.services.state import system_state
+from backend.app.services.notification_service import create_role_notifications, dispatch_notifications
 
 DEFAULT_ROOMS = [
     {"id": "TR-101", "name": "Trauma Bay 1", "room_type": "Critical Care", "assigned_doctor": "Dr. Marcus Chen"},
@@ -117,6 +118,7 @@ def assign_patient_to_room(
             log = ActivityLog(
                 timestamp=now,
                 event_type="ROOM_ASSIGNED",
+                category="ROOMS",
                 description=f"Patient {patient.full_name} ({patient.id}) assigned to {room.name} ({room.id}).",
                 patient_id=patient.id,
                 details=f"Status changed WAITING -> IN_TREATMENT",
@@ -125,9 +127,29 @@ def assign_patient_to_room(
             )
             db.add(log)
 
+            # High-priority alert for critical care trauma bay, operational info for acute/rapid care
+            is_critical_room = room.room_type == "Critical Care" or "Trauma" in room.name
+            notifs = create_role_notifications(
+                db=db,
+                roles=["ADMIN", "NURSE"],
+                title="Critical Room Assigned" if is_critical_room else "Treatment Room Assigned",
+                message=f"Patient {patient.id} assigned to {room.name} ({room.id}).",
+                notification_type="CRITICAL" if is_critical_room else "INFO",
+                category="ROOMS",
+                patient_id=patient.id,
+                room_id=room.id,
+                link="/rooms",
+                is_simulated=patient.is_simulated,
+                commit=False
+            )
+
+            # Single atomic commit for room, patient, treatment record, log, and notifications
             db.commit()
             db.refresh(room)
             db.refresh(patient)
+
+            # Broadcast WebSocket notifications after successful commit
+            dispatch_notifications(notifs)
 
             # Update in-memory hash map
             pt_cached = system_state.patient_hash_map.get(patient.id)
@@ -194,6 +216,7 @@ def discharge_patient_from_room(
             log = ActivityLog(
                 timestamp=now,
                 event_type="TREATMENT_COMPLETE",
+                category="ROOMS",
                 description=f"Treatment concluded for {patient.full_name if patient else patient_id}. Room {room.name} released.",
                 patient_id=patient_id,
                 details=f"Outcome: {outcome}. Room now AVAILABLE.",
@@ -202,10 +225,28 @@ def discharge_patient_from_room(
             )
             db.add(log)
 
+            # Notification indicating room is now available for incoming queue patients
+            notifs = create_role_notifications(
+                db=db,
+                roles=["ADMIN", "NURSE"],
+                title="Treatment Room Available",
+                message=f"{room.name} ({room.id}) is now vacant and ready for intake.",
+                notification_type="SUCCESS",
+                category="ROOMS",
+                room_id=room.id,
+                link="/rooms",
+                is_simulated=patient.is_simulated if patient else False,
+                commit=False
+            )
+
+            # Single atomic commit for room, patient, treatment record, log, and notifications
             db.commit()
             db.refresh(room)
             if patient:
                 db.refresh(patient)
+
+            # Broadcast WebSocket notifications after successful commit
+            dispatch_notifications(notifs)
 
             return True, f"Room {room.name} is now available.", room, patient
         except Exception:
