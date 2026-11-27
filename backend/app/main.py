@@ -40,12 +40,49 @@ async def simulation_background_loop():
 
 def seed_initial_data():
     """
-    Seeds initial realistic patient records if database is empty,
-    so presentation and testing have instant rich data.
+    Seeds initial realistic patient records and demonstration staff accounts if missing,
+    so presentation, live deployment, and testing have instant rich data.
     """
     db = SessionLocal()
     try:
         init_rooms(db)
+
+        # Seed default demonstration staff accounts on empty/cloud databases
+        from backend.app.services.auth_service import create_user, get_user_by_username
+        if not get_user_by_username(db, "test_admin"):
+            create_user(
+                db=db,
+                username="test_admin",
+                email="admin@statq.hospital.internal",
+                password="AdminPassword123!",
+                full_name="Test Administrator",
+                department="Administration & Clinical Oversight",
+                role="ADMIN",
+                status="APPROVED"
+            )
+        if not get_user_by_username(db, "test_nurse"):
+            create_user(
+                db=db,
+                username="test_nurse",
+                email="nurse@statq.hospital.internal",
+                password="NursePassword123!",
+                full_name="Test Staff Nurse",
+                department="Emergency Department",
+                role="NURSE",
+                status="APPROVED"
+            )
+        if not get_user_by_username(db, "test_frontdesk"):
+            create_user(
+                db=db,
+                username="test_frontdesk",
+                email="frontdesk@statq.hospital.internal",
+                password="FrontDeskPassword123!",
+                full_name="Test Front Desk",
+                department="Patient Intake & Reception",
+                role="FRONT_DESK",
+                status="APPROVED"
+            )
+
         count = db.query(Patient).count()
         if count == 0:
             sample_patients = [
