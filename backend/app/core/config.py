@@ -10,7 +10,7 @@ class Settings:
     COOKIE_MAX_AGE_SECONDS: int = 60 * 60 * 24 * 7  # 7 days
     # In production (e.g. Render / Netlify), cookies must be Secure (HTTPS only)
     COOKIE_SECURE: bool = os.getenv("ENVIRONMENT", "development").lower() == "production"
-    COOKIE_SAMESITE: str = "lax"
+    COOKIE_SAMESITE: str = "none"
     COOKIE_PATH: str = "/"
 
     # CSRF Header
